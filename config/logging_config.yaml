@@ -1,0 +1,119 @@
+version: 1
+disable_existing_loggers: false
+
+# -----------------------------------------------------------------
+# 1. FORMATTERS (You provided these)
+#    Defines the layout of the log message.
+# -----------------------------------------------------------------
+formatters:
+  json:
+    (): pythonjsonlogger.jsonlogger.JsonFormatter
+    format: '%(asctime)s %(name)s %(levelname)s %(message)s %(pathname)s %(lineno)d %(funcName)s'
+    datefmt: '%Y-%m-%d %H:%M:%S'
+
+  detailed:
+    format: '[%(asctime)s] [%(levelname)-8s] [%(name)-30s] [%(funcName)-25s:%(lineno)-4d] %(message)s'
+    datefmt: '%Y-%m-%d %H:%M:%S'
+
+  console:
+    format: '%(levelname)-8s | %(name)-30s | %(message)s'
+
+# -----------------------------------------------------------------
+# 2. FILTERS (You provided these, I just completed the list)
+#    Filters can redact data or control log volume.
+# -----------------------------------------------------------------
+filters:
+  rate_limit:
+    # This custom filter must be defined in your code
+    (): src.utilities.logging_setup.RateLimitFilter
+    rate: 10  # messages per second
+    per: 1    # time window in seconds
+    burst: 5  # burst allowance
+
+  sensitive_data:
+    # This custom filter must also be defined in your code
+    (): src.utilities.logging_setup.SensitiveDataFilter
+    patterns:
+      - 'password'
+      - 'token'
+      - 'api_key'
+      - 'secret'
+      - 'credentials'
+      - 'sasl_password'
+      - 'jwt_secret_key'
+      - 'Authorization'
+
+# -----------------------------------------------------------------
+# 3. HANDLERS (This section was missing)
+#    Defines WHERE logs should go (e.g., console, file).
+# -----------------------------------------------------------------
+handlers:
+  console:
+    class: logging.StreamHandler
+    formatter: console      # Use the 'console' formatter
+    level: DEBUG            # Handle all messages from DEBUG upwards
+    stream: ext://sys.stdout
+    filters: [rate_limit]   # Apply the rate limit filter to the console
+
+  json_file:
+    class: logging.handlers.RotatingFileHandler
+    formatter: json         # Use the 'json' formatter for machine-readable logs
+    level: INFO             # Only write INFO and higher to the file
+
+    # NOTE: This filename is a placeholder.
+    # Your `logging_setup.py` script should load this config
+    # and *then* programmatically set this filename using the
+    # value from `config.monitoring.log_file`.
+    filename: logs/app.log.json
+
+    # These values come from your config.py (MonitoringConfig)
+    maxBytes: 10485760      # 10MB
+    backupCount: 5
+    encoding: utf8
+    filters: [sensitive_data] # CRITICAL: Redact secrets before writing to disk
+
+# -----------------------------------------------------------------
+# 4. LOGGERS (This section was missing)
+#    Connects your application code to the handlers.
+# -----------------------------------------------------------------
+loggers:
+
+  # Your main application logger.
+  # Any logger started with `logging.getLogger("src")`
+  # or `logging.getLogger("src.services.pca_agent")` will use this.
+  src:
+    level: INFO             # The default log level for your app
+    handlers: [console, json_file]
+    propagate: false        # Don't pass 'src' logs up to the root logger (prevents duplicates)
+
+  # Third-party loggers to quiet down
+  # These are often very noisy and should be set to WARNING
+  uvicorn:
+    level: WARNING
+    handlers: [console]
+    propagate: false
+
+  kafka:
+    level: WARNING
+    handlers: [console]
+    propagate: false
+
+  sqlalchemy:
+    level: WARNING
+    handlers: [console]
+    propagate: false
+
+  asyncio:
+    level: WARNING
+    handlers: [console]
+    propagate: false
+
+# -----------------------------------------------------------------
+# 5. ROOT LOGGER (This section was missing)
+#    The fallback logger for everything not defined above.
+# -----------------------------------------------------------------
+root:
+  level: WARNING
+  handlers: [console]
+
+

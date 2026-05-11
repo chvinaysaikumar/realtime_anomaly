@@ -1,0 +1,816 @@
+{
+  "version": "1.0.0",
+  "description": "DFA State Machines for Protocol Behavior Modeling",
+  "protocols": {
+    "TCP": {
+      "description": "TCP Three-Way Handshake and Connection Management",
+      "initial_state": "CLOSED",
+      "final_states": ["CLOSED", "TIME_WAIT"],
+      "timeout_seconds": 300,
+      "states": {
+        "CLOSED": {
+          "description": "No connection exists",
+          "transitions": [
+            {
+              "trigger": "SYN",
+              "flags": {"SYN": true, "ACK": false},
+              "next_state": "SYN_SENT",
+              "action": "record_syn_timestamp"
+            },
+            {
+              "trigger": "SYN",
+              "flags": {"SYN": true, "ACK": false},
+              "next_state": "LISTEN",
+              "action": "passive_open",
+              "condition": "server_mode"
+            }
+          ]
+        },
+        "LISTEN": {
+          "description": "Server waiting for connection request",
+          "transitions": [
+            {
+              "trigger": "SYN",
+              "flags": {"SYN": true, "ACK": false},
+              "next_state": "SYN_RECEIVED",
+              "action": "send_syn_ack"
+            }
+          ]
+        },
+        "SYN_SENT": {
+          "description": "Client sent SYN, waiting for SYN-ACK",
+          "timeout_seconds": 30,
+          "transitions": [
+            {
+              "trigger": "SYN_ACK",
+              "flags": {"SYN": true, "ACK": true},
+              "next_state": "ESTABLISHED",
+              "action": "send_ack"
+            },
+            {
+              "trigger": "RST",
+              "flags": {"RST": true},
+              "next_state": "CLOSED",
+              "action": "connection_refused"
+            }
+          ],
+          "anomaly_rules": [
+            {
+              "condition": "timeout_exceeded",
+              "severity": "MEDIUM",
+              "message": "SYN timeout - possible SYN flood or network issue"
+            }
+          ]
+        },
+        "SYN_RECEIVED": {
+          "description": "Server received SYN, sent SYN-ACK",
+          "timeout_seconds": 30,
+          "transitions": [
+            {
+              "trigger": "ACK",
+              "flags": {"ACK": true, "SYN": false},
+              "next_state": "ESTABLISHED",
+              "action": "connection_established"
+            },
+            {
+              "trigger": "RST",
+              "flags": {"RST": true},
+              "next_state": "CLOSED",
+              "action": "connection_reset"
+            }
+          ],
+          "anomaly_rules": [
+            {
+              "condition": "timeout_exceeded",
+              "severity": "HIGH",
+              "message": "SYN-ACK not acknowledged - possible SYN flood attack"
+            },
+            {
+              "condition": "duplicate_syn",
+              "severity": "MEDIUM",
+              "message": "Duplicate SYN received - retransmission or attack"
+            }
+          ]
+        },
+        "ESTABLISHED": {
+          "description": "Connection established, data transfer phase",
+          "timeout_seconds": 7200,
+          "transitions": [
+            {
+              "trigger": "FIN",
+              "flags": {"FIN": true},
+              "next_state": "FIN_WAIT_1",
+              "action": "initiate_close"
+            },
+            {
+              "trigger": "FIN",
+              "flags": {"FIN": true},
+              "next_state": "CLOSE_WAIT",
+              "action": "passive_close",
+              "condition": "remote_initiated"
+            },
+            {
+              "trigger": "RST",
+              "flags": {"RST": true},
+              "next_state": "CLOSED",
+              "action": "connection_reset"
+            }
+          ],
+          "anomaly_rules": [
+            {
+              "condition": "invalid_sequence_number",
+              "severity": "HIGH",
+              "message": "Invalid TCP sequence number - possible TCP hijacking"
+            },
+            {
+              "condition": "excessive_retransmissions",
+              "threshold": 5,
+              "severity": "MEDIUM",
+              "message": "Excessive retransmissions detected"
+            },
+            {
+              "condition": "payload_size_anomaly",
+              "threshold": 65535,
+              "severity": "LOW",
+              "message": "Abnormal payload size detected"
+            }
+          ]
+        },
+        "FIN_WAIT_1": {
+          "description": "Active close initiated, waiting for ACK",
+          "timeout_seconds": 60,
+          "transitions": [
+            {
+              "trigger": "ACK",
+              "flags": {"ACK": true, "FIN": false},
+              "next_state": "FIN_WAIT_2",
+              "action": "ack_received"
+            },
+            {
+              "trigger": "FIN",
+              "flags": {"FIN": true},
+              "next_state": "CLOSING",
+              "action": "simultaneous_close"
+            }
+          ]
+        },
+        "FIN_WAIT_2": {
+          "description": "Waiting for FIN from remote",
+          "timeout_seconds": 60,
+          "transitions": [
+            {
+              "trigger": "FIN",
+              "flags": {"FIN": true},
+              "next_state": "TIME_WAIT",
+              "action": "send_final_ack"
+            }
+          ]
+        },
+        "CLOSE_WAIT": {
+          "description": "Remote initiated close, waiting for local close",
+          "timeout_seconds": 60,
+          "transitions": [
+            {
+              "trigger": "FIN",
+              "flags": {"FIN": true},
+              "next_state": "LAST_ACK",
+              "action": "send_fin"
+            }
+          ]
+        },
+        "CLOSING": {
+          "description": "Simultaneous close, waiting for ACK",
+          "timeout_seconds": 30,
+          "transitions": [
+            {
+              "trigger": "ACK",
+              "flags": {"ACK": true},
+              "next_state": "TIME_WAIT",
+              "action": "final_ack_received"
+            }
+          ]
+        },
+        "LAST_ACK": {
+          "description": "Waiting for final ACK",
+          "timeout_seconds": 30,
+          "transitions": [
+            {
+              "trigger": "ACK",
+              "flags": {"ACK": true},
+              "next_state": "CLOSED",
+              "action": "connection_closed"
+            }
+          ]
+        },
+        "TIME_WAIT": {
+          "description": "Waiting to ensure remote received final ACK",
+          "timeout_seconds": 120,
+          "transitions": [
+            {
+              "trigger": "TIMEOUT",
+              "next_state": "CLOSED",
+              "action": "connection_terminated"
+            }
+          ]
+        }
+      },
+      "global_anomaly_rules": [
+        {
+          "condition": "state_transition_violation",
+          "severity": "CRITICAL",
+          "message": "Invalid TCP state transition detected"
+        },
+        {
+          "condition": "rapid_connection_attempts",
+          "threshold": 100,
+          "window_seconds": 60,
+          "severity": "HIGH",
+          "message": "Rapid connection attempts - possible port scan or DoS"
+        },
+        {
+          "condition": "connection_without_handshake",
+          "severity": "CRITICAL",
+          "message": "Data transfer without proper handshake - TCP injection attack"
+        }
+      ]
+    },
+    "UDP": {
+      "description": "UDP Connectionless Protocol Validation",
+      "initial_state": "INIT",
+      "final_states": ["CLOSED"],
+      "timeout_seconds": 60,
+      "states": {
+        "INIT": {
+          "description": "Initial state for UDP flow",
+          "transitions": [
+            {
+              "trigger": "PACKET",
+              "next_state": "ACTIVE",
+              "action": "start_flow"
+            }
+          ]
+        },
+        "ACTIVE": {
+          "description": "UDP flow active",
+          "timeout_seconds": 60,
+          "transitions": [
+            {
+              "trigger": "PACKET",
+              "next_state": "ACTIVE",
+              "action": "update_flow"
+            },
+            {
+              "trigger": "TIMEOUT",
+              "next_state": "CLOSED",
+              "action": "flow_timeout"
+            }
+          ],
+          "anomaly_rules": [
+            {
+              "condition": "packet_rate_anomaly",
+              "threshold": 1000,
+              "window_seconds": 1,
+              "severity": "HIGH",
+              "message": "Abnormal UDP packet rate - possible UDP flood"
+            },
+            {
+              "condition": "fragmentation_attack",
+              "severity": "HIGH",
+              "message": "Suspicious UDP fragmentation pattern detected"
+            },
+            {
+              "condition": "payload_size_anomaly",
+              "min_threshold": 0,
+              "max_threshold": 65507,
+              "severity": "MEDIUM",
+              "message": "Invalid UDP payload size"
+            }
+          ]
+        },
+        "CLOSED": {
+          "description": "UDP flow closed",
+          "transitions": []
+        }
+      },
+      "global_anomaly_rules": [
+        {
+          "condition": "dns_amplification",
+          "port": 53,
+          "response_size_threshold": 512,
+          "severity": "CRITICAL",
+          "message": "Potential DNS amplification attack detected"
+        },
+        {
+          "condition": "ntp_amplification",
+          "port": 123,
+          "response_size_threshold": 468,
+          "severity": "CRITICAL",
+          "message": "Potential NTP amplification attack detected"
+        },
+        {
+          "condition": "source_port_reuse",
+          "threshold": 50,
+          "severity": "MEDIUM",
+          "message": "Excessive source port reuse - possible scanning"
+        }
+      ]
+    },
+    "HTTP": {
+      "description": "HTTP Request-Response Protocol Validation",
+      "initial_state": "IDLE",
+      "final_states": ["CLOSED"],
+      "timeout_seconds": 300,
+      "states": {
+        "IDLE": {
+          "description": "No active HTTP transaction",
+          "transitions": [
+            {
+              "trigger": "REQUEST",
+              "method": ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"],
+              "next_state": "REQUEST_SENT",
+              "action": "validate_request"
+            }
+          ]
+        },
+        "REQUEST_SENT": {
+          "description": "HTTP request sent, waiting for response",
+          "timeout_seconds": 30,
+          "transitions": [
+            {
+              "trigger": "RESPONSE",
+              "status_codes": [100, 101, 102, 103],
+              "next_state": "INFORMATIONAL",
+              "action": "process_informational"
+            },
+            {
+              "trigger": "RESPONSE",
+              "status_codes": [200, 201, 202, 203, 204, 205, 206],
+              "next_state": "SUCCESS",
+              "action": "process_success"
+            },
+            {
+              "trigger": "RESPONSE",
+              "status_codes": [300, 301, 302, 303, 304, 307, 308],
+              "next_state": "REDIRECT",
+              "action": "process_redirect"
+            },
+            {
+              "trigger": "RESPONSE",
+              "status_codes": [400, 401, 403, 404, 405, 408, 429],
+              "next_state": "CLIENT_ERROR",
+              "action": "process_client_error"
+            },
+            {
+              "trigger": "RESPONSE",
+              "status_codes": [500, 501, 502, 503, 504],
+              "next_state": "SERVER_ERROR",
+              "action": "process_server_error"
+            }
+          ],
+          "anomaly_rules": [
+            {
+              "condition": "request_timeout",
+              "severity": "MEDIUM",
+              "message": "HTTP request timeout - server unresponsive"
+            },
+            {
+              "condition": "malformed_request",
+              "severity": "HIGH",
+              "message": "Malformed HTTP request detected"
+            }
+          ]
+        },
+        "INFORMATIONAL": {
+          "description": "Received informational response (1xx)",
+          "transitions": [
+            {
+              "trigger": "RESPONSE",
+              "next_state": "SUCCESS",
+              "action": "continue_processing"
+            }
+          ]
+        },
+        "SUCCESS": {
+          "description": "Successful response (2xx)",
+          "transitions": [
+            {
+              "trigger": "COMPLETE",
+              "next_state": "IDLE",
+              "action": "transaction_complete"
+            },
+            {
+              "trigger": "KEEP_ALIVE",
+              "next_state": "IDLE",
+              "action": "connection_reused"
+            },
+            {
+              "trigger": "CLOSE",
+              "next_state": "CLOSED",
+              "action": "connection_closed"
+            }
+          ]
+        },
+        "REDIRECT": {
+          "description": "Redirect response (3xx)",
+          "transitions": [
+            {
+              "trigger": "FOLLOW_REDIRECT",
+              "next_state": "REQUEST_SENT",
+              "action": "send_redirect_request"
+            },
+            {
+              "trigger": "COMPLETE",
+              "next_state": "IDLE",
+              "action": "redirect_handled"
+            }
+          ],
+          "anomaly_rules": [
+            {
+              "condition": "redirect_loop",
+              "threshold": 5,
+              "severity": "HIGH",
+              "message": "HTTP redirect loop detected"
+            },
+            {
+              "condition": "suspicious_redirect",
+              "severity": "MEDIUM",
+              "message": "Redirect to suspicious domain detected"
+            }
+          ]
+        },
+        "CLIENT_ERROR": {
+          "description": "Client error response (4xx)",
+          "transitions": [
+            {
+              "trigger": "COMPLETE",
+              "next_state": "IDLE",
+              "action": "error_handled"
+            },
+            {
+              "trigger": "RETRY",
+              "next_state": "REQUEST_SENT",
+              "action": "retry_request"
+            }
+          ],
+          "anomaly_rules": [
+            {
+              "condition": "excessive_401_errors",
+              "threshold": 5,
+              "window_seconds": 60,
+              "severity": "HIGH",
+              "message": "Excessive authentication failures - possible brute force"
+            },
+            {
+              "condition": "excessive_404_errors",
+              "threshold": 20,
+              "window_seconds": 60,
+              "severity": "MEDIUM",
+              "message": "Excessive 404 errors - possible scanning/enumeration"
+            }
+          ]
+        },
+        "SERVER_ERROR": {
+          "description": "Server error response (5xx)",
+          "transitions": [
+            {
+              "trigger": "COMPLETE",
+              "next_state": "IDLE",
+              "action": "error_logged"
+            },
+            {
+              "trigger": "RETRY",
+              "next_state": "REQUEST_SENT",
+              "action": "retry_request"
+            }
+          ],
+          "anomaly_rules": [
+            {
+              "condition": "excessive_server_errors",
+              "threshold": 10,
+              "window_seconds": 60,
+              "severity": "HIGH",
+              "message": "Excessive server errors - possible DoS or misconfiguration"
+            }
+          ]
+        },
+        "CLOSED": {
+          "description": "HTTP connection closed",
+          "transitions": []
+        }
+      },
+      "global_anomaly_rules": [
+        {
+          "condition": "sql_injection_pattern",
+          "patterns": ["' OR '1'='1", "UNION SELECT", "DROP TABLE", "'; --"],
+          "severity": "CRITICAL",
+          "message": "SQL injection attempt detected in HTTP request"
+        },
+        {
+          "condition": "xss_pattern",
+          "patterns": ["<script>", "javascript:", "onerror=", "onload="],
+          "severity": "CRITICAL",
+          "message": "XSS attack pattern detected in HTTP request"
+        },
+        {
+          "condition": "path_traversal",
+          "patterns": ["../", "..\\", "%2e%2e/", "%2e%2e\\"],
+          "severity": "CRITICAL",
+          "message": "Path traversal attempt detected"
+        },
+        {
+          "condition": "command_injection",
+          "patterns": ["; ls", "| cat", "&& whoami", "$(", "`"],
+          "severity": "CRITICAL",
+          "message": "Command injection attempt detected"
+        },
+        {
+          "condition": "abnormal_user_agent",
+          "severity": "LOW",
+          "message": "Suspicious or missing User-Agent header"
+        },
+        {
+          "condition": "excessive_request_rate",
+          "threshold": 100,
+          "window_seconds": 60,
+          "severity": "HIGH",
+          "message": "Excessive HTTP request rate - possible HTTP flood attack"
+        },
+        {
+          "condition": "large_request_body",
+          "threshold": 10485760,
+          "severity": "MEDIUM",
+          "message": "Abnormally large HTTP request body"
+        }
+      ]
+    },
+    "DNS": {
+      "description": "DNS Query-Response Protocol Validation",
+      "initial_state": "IDLE",
+      "final_states": ["RESOLVED", "ERROR"],
+      "timeout_seconds": 5,
+      "states": {
+        "IDLE": {
+          "description": "No active DNS query",
+          "transitions": [
+            {
+              "trigger": "QUERY",
+              "query_type": ["A", "AAAA", "CNAME", "MX", "NS", "PTR", "SOA", "TXT"],
+              "next_state": "QUERY_SENT",
+              "action": "send_dns_query"
+            }
+          ]
+        },
+        "QUERY_SENT": {
+          "description": "DNS query sent, waiting for response",
+          "timeout_seconds": 5,
+          "transitions": [
+            {
+              "trigger": "RESPONSE",
+              "rcode": 0,
+              "next_state": "RESOLVED",
+              "action": "process_success_response"
+            },
+            {
+              "trigger": "RESPONSE",
+              "rcode": [1, 2, 3, 4, 5],
+              "next_state": "ERROR",
+              "action": "process_error_response"
+            },
+            {
+              "trigger": "TIMEOUT",
+              "next_state": "ERROR",
+              "action": "query_timeout"
+            }
+          ],
+          "anomaly_rules": [
+            {
+              "condition": "query_timeout",
+              "severity": "LOW",
+              "message": "DNS query timeout"
+            },
+            {
+              "condition": "malformed_query",
+              "severity": "HIGH",
+              "message": "Malformed DNS query detected"
+            }
+          ]
+        },
+        "RESOLVED": {
+          "description": "DNS query successfully resolved",
+          "transitions": [
+            {
+              "trigger": "COMPLETE",
+              "next_state": "IDLE",
+              "action": "cache_result"
+            }
+          ],
+          "anomaly_rules": [
+            {
+              "condition": "suspicious_domain",
+              "severity": "HIGH",
+              "message": "Query to known malicious domain detected"
+            },
+            {
+              "condition": "dga_pattern",
+              "severity": "HIGH",
+              "message": "Domain Generation Algorithm (DGA) pattern detected"
+            },
+            {
+              "condition": "excessive_subdomain_queries",
+              "threshold": 50,
+              "window_seconds": 60,
+              "severity": "MEDIUM",
+              "message": "Excessive subdomain queries - possible DNS tunneling"
+            }
+          ]
+        },
+        "ERROR": {
+          "description": "DNS query failed",
+          "transitions": [
+            {
+              "trigger": "RETRY",
+              "next_state": "QUERY_SENT",
+              "action": "retry_query"
+            },
+            {
+              "trigger": "COMPLETE",
+              "next_state": "IDLE",
+              "action": "error_handled"
+            }
+          ]
+        }
+      },
+      "global_anomaly_rules": [
+        {
+          "condition": "dns_tunneling",
+          "indicators": ["excessive_txt_queries", "long_domain_names", "high_entropy"],
+          "severity": "CRITICAL",
+          "message": "Potential DNS tunneling detected"
+        },
+        {
+          "condition": "dns_amplification",
+          "query_type": "ANY",
+          "response_size_threshold": 512,
+          "severity": "CRITICAL",
+          "message": "DNS amplification attack detected"
+        },
+        {
+          "condition": "excessive_nxdomain",
+          "threshold": 20,
+          "window_seconds": 60,
+          "severity": "HIGH",
+          "message": "Excessive NXDOMAIN responses - possible DGA malware"
+        },
+        {
+          "condition": "fast_flux",
+          "ttl_threshold": 300,
+          "ip_change_rate": 5,
+          "severity": "HIGH",
+          "message": "Fast-flux DNS pattern detected"
+        },
+        {
+          "condition": "cache_poisoning",
+          "severity": "CRITICAL",
+          "message": "Potential DNS cache poisoning attempt"
+        }
+      ]
+    },
+    "ICMP": {
+      "description": "ICMP Protocol Validation",
+      "initial_state": "IDLE",
+      "final_states": ["COMPLETE"],
+      "timeout_seconds": 30,
+      "states": {
+        "IDLE": {
+          "description": "No active ICMP transaction",
+          "transitions": [
+            {
+              "trigger": "ECHO_REQUEST",
+              "type": 8,
+              "next_state": "REQUEST_SENT",
+              "action": "send_ping"
+            },
+            {
+              "trigger": "DESTINATION_UNREACHABLE",
+              "type": 3,
+              "next_state": "COMPLETE",
+              "action": "process_unreachable"
+            },
+            {
+              "trigger": "TIME_EXCEEDED",
+              "type": 11,
+              "next_state": "COMPLETE",
+              "action": "process_time_exceeded"
+            }
+          ]
+        },
+        "REQUEST_SENT": {
+          "description": "ICMP Echo Request sent",
+          "timeout_seconds": 5,
+          "transitions": [
+            {
+              "trigger": "ECHO_REPLY",
+              "type": 0,
+              "next_state": "COMPLETE",
+              "action": "calculate_rtt"
+            },
+            {
+              "trigger": "TIMEOUT",
+              "next_state": "COMPLETE",
+              "action": "request_timeout"
+            }
+          ],
+          "anomaly_rules": [
+            {
+              "condition": "reply_timeout",
+              "severity": "LOW",
+              "message": "ICMP echo request timeout"
+            },
+            {
+              "condition": "mismatched_sequence",
+              "severity": "MEDIUM",
+              "message": "ICMP sequence number mismatch"
+            }
+          ]
+        },
+        "COMPLETE": {
+          "description": "ICMP transaction complete",
+          "transitions": [
+            {
+              "trigger": "NEW_REQUEST",
+              "next_state": "IDLE",
+              "action": "reset_state"
+            }
+          ]
+        }
+      },
+      "global_anomaly_rules": [
+        {
+          "condition": "ping_flood",
+          "threshold": 100,
+          "window_seconds": 1,
+          "severity": "HIGH",
+          "message": "ICMP flood attack detected"
+        },
+        {
+          "condition": "ping_of_death",
+          "packet_size_threshold": 65535,
+          "severity": "CRITICAL",
+          "message": "Ping of Death attack detected"
+        },
+        {
+          "condition": "smurf_attack",
+          "broadcast_destination": true,
+          "severity": "CRITICAL",
+          "message": "Smurf attack (ICMP broadcast) detected"
+        },
+        {
+          "condition": "icmp_tunneling",
+          "payload_size_threshold": 100,
+          "pattern_detection": true,
+          "severity": "HIGH",
+          "message": "Potential ICMP tunneling detected"
+        }
+      ]
+    }
+  },
+  "cross_protocol_rules": [
+    {
+      "name": "port_scan_detection",
+      "description": "Detect port scanning across multiple protocols",
+      "condition": "multiple_destination_ports",
+      "threshold": 20,
+      "window_seconds": 60,
+      "severity": "HIGH",
+      "message": "Port scan activity detected"
+    },
+    {
+      "name": "host_scan_detection",
+      "description": "Detect host scanning across network",
+      "condition": "multiple_destination_ips",
+      "threshold": 50,
+      "window_seconds": 60,
+      "severity": "HIGH",
+      "message": "Host scan activity detected"
+    },
+    {
+      "name": "ddos_detection",
+      "description": "Detect distributed denial of service",
+      "condition": "high_packet_rate_multiple_sources",
+      "threshold": 10000,
+      "window_seconds": 10,
+      "severity": "CRITICAL",
+      "message": "Potential DDoS attack detected"
+    },
+    {
+      "name": "data_exfiltration",
+      "description": "Detect suspicious data exfiltration patterns",
+      "condition": "large_outbound_transfer",
+      "threshold": 104857600,
+      "window_seconds": 300,
+      "severity": "CRITICAL",
+      "message": "Potential data exfiltration detected"
+    }
+  ]
+}
+

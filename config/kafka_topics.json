@@ -1,0 +1,299 @@
+{
+  "version": "1.0.0",
+  "description": "Kafka Topics Configuration for Real-Time Anomaly Detection Pipeline",
+  "default_config": {
+    "num_partitions": 3,
+    "replication_factor": 2,
+    "retention_ms": 604800000,
+    "compression_type": "snappy",
+    "cleanup_policy": "delete",
+    "min_insync_replicas": 2,
+    "segment_ms": 86400000
+  },
+  "topics": {
+    "raw_packets": {
+      "description": "Raw packet data from PCA (Packet Capture Agent)",
+      "num_partitions": 6,
+      "replication_factor": 3,
+      "retention_ms": 86400000,
+      "compression_type": "snappy",
+      "config": {
+        "max.message.bytes": 1048576,
+        "segment.bytes": 1073741824,
+        "segment.ms": 3600000,
+        "cleanup.policy": "delete",
+        "min.insync.replicas": 2
+      },
+      "schema": {
+        "timestamp": "long",
+        "source_ip": "string",
+        "destination_ip": "string",
+        "source_port": "int",
+        "destination_port": "int",
+        "protocol": "string",
+        "payload_size": "int",
+        "flags": "object",
+        "raw_data": "bytes"
+      },
+      "producers": ["pca_agent"],
+      "consumers": ["pme_engine"],
+      "partitioning_strategy": "round_robin"
+    },
+    "validated_packets": {
+      "description": "Protocol-validated packets from PME (Protocol Model Engine)",
+      "num_partitions": 6,
+      "replication_factor": 3,
+      "retention_ms": 172800000,
+      "compression_type": "snappy",
+      "config": {
+        "max.message.bytes": 2097152,
+        "segment.bytes": 1073741824,
+        "cleanup.policy": "delete",
+        "min.insync.replicas": 2
+      },
+      "schema": {
+        "timestamp": "long",
+        "packet_id": "string",
+        "source_ip": "string",
+        "destination_ip": "string",
+        "protocol": "string",
+        "dfa_state": "string",
+        "dfa_previous_state": "string",
+        "validation_status": "string",
+        "protocol_violations": "array",
+        "metadata": "object"
+      },
+      "producers": ["pme_engine"],
+      "consumers": ["ade_engine"],
+      "partitioning_strategy": "key_based",
+      "partitioning_key": "source_ip"
+    },
+    "feature_vectors": {
+      "description": "Extracted features for ML model inference",
+      "num_partitions": 4,
+      "replication_factor": 2,
+      "retention_ms": 86400000,
+      "compression_type": "lz4",
+      "config": {
+        "max.message.bytes": 524288,
+        "cleanup.policy": "delete",
+        "min.insync.replicas": 2
+      },
+      "schema": {
+        "timestamp": "long",
+        "flow_id": "string",
+        "features": "object",
+        "feature_names": "array",
+        "source_context": "object"
+      },
+      "producers": ["feature_extractor"],
+      "consumers": ["ade_engine"],
+      "partitioning_strategy": "key_based",
+      "partitioning_key": "flow_id"
+    },
+    "anomaly_detections": {
+      "description": "Detected anomalies from ADE (Anomaly Detection Engine)",
+      "num_partitions": 4,
+      "replication_factor": 3,
+      "retention_ms": 2592000000,
+      "compression_type": "snappy",
+      "config": {
+        "max.message.bytes": 1048576,
+        "cleanup.policy": "delete",
+        "min.insync.replicas": 2,
+        "segment.ms": 86400000
+      },
+      "schema": {
+        "timestamp": "long",
+        "anomaly_id": "string",
+        "anomaly_type": "string",
+        "severity": "string",
+        "confidence_score": "float",
+        "source_ip": "string",
+        "destination_ip": "string",
+        "protocol": "string",
+        "dfa_violation": "boolean",
+        "ml_prediction": "object",
+        "feature_importance": "object",
+        "description": "string",
+        "mitigation_suggestions": "array"
+      },
+      "producers": ["ade_engine"],
+      "consumers": ["aps_service", "alert_notifier"],
+      "partitioning_strategy": "key_based",
+      "partitioning_key": "severity"
+    },
+    "alerts": {
+      "description": "High-priority alerts for immediate action",
+      "num_partitions": 2,
+      "replication_factor": 3,
+      "retention_ms": 2592000000,
+      "compression_type": "snappy",
+      "config": {
+        "max.message.bytes": 524288,
+        "cleanup.policy": "delete",
+        "min.insync.replicas": 2
+      },
+      "schema": {
+        "timestamp": "long",
+        "alert_id": "string",
+        "severity": "string",
+        "title": "string",
+        "description": "string",
+        "source": "string",
+        "affected_resources": "array",
+        "recommended_actions": "array",
+        "metadata": "object"
+      },
+      "producers": ["ade_engine", "monitoring_service"],
+      "consumers": ["aps_service", "alert_manager", "dashboard"],
+      "partitioning_strategy": "key_based",
+      "partitioning_key": "severity"
+    },
+    "system_metrics": {
+      "description": "System performance and health metrics",
+      "num_partitions": 2,
+      "replication_factor": 2,
+      "retention_ms": 604800000,
+      "compression_type": "lz4",
+      "config": {
+        "max.message.bytes": 262144,
+        "cleanup.policy": "delete",
+        "segment.ms": 3600000
+      },
+      "schema": {
+        "timestamp": "long",
+        "service_name": "string",
+        "metric_type": "string",
+        "metric_value": "float",
+        "tags": "object"
+      },
+      "producers": ["all_services"],
+      "consumers": ["monitoring_service", "prometheus_exporter"],
+      "partitioning_strategy": "key_based",
+      "partitioning_key": "service_name"
+    },
+    "model_predictions": {
+      "description": "ML model prediction results and metadata",
+      "num_partitions": 3,
+      "replication_factor": 2,
+      "retention_ms": 172800000,
+      "compression_type": "snappy",
+      "config": {
+        "max.message.bytes": 524288,
+        "cleanup.policy": "delete"
+      },
+      "schema": {
+        "timestamp": "long",
+        "model_name": "string",
+        "model_version": "string",
+        "prediction": "object",
+        "confidence": "float",
+        "inference_time_ms": "float",
+        "input_features": "object"
+      },
+      "producers": ["ade_engine"],
+      "consumers": ["model_monitor", "analytics_service"],
+      "partitioning_strategy": "round_robin"
+    }
+  },
+  "dead_letter_queues": {
+    "raw_packets_dlq": {
+      "description": "Failed/corrupted raw packet messages",
+      "source_topic": "raw_packets",
+      "num_partitions": 2,
+      "replication_factor": 2,
+      "retention_ms": 604800000,
+      "config": {
+        "cleanup.policy": "delete",
+        "max.message.bytes": 1048576
+      }
+    },
+    "validated_packets_dlq": {
+      "description": "Validation failures and processing errors",
+      "source_topic": "validated_packets",
+      "num_partitions": 2,
+      "replication_factor": 2,
+      "retention_ms": 604800000,
+      "config": {
+        "cleanup.policy": "delete"
+      }
+    },
+    "feature_vectors_dlq": {
+      "description": "Feature extraction failures",
+      "source_topic": "feature_vectors",
+      "num_partitions": 1,
+      "replication_factor": 2,
+      "retention_ms": 604800000,
+      "config": {
+        "cleanup.policy": "delete"
+      }
+    },
+    "anomaly_detections_dlq": {
+      "description": "ML inference failures and errors",
+      "source_topic": "anomaly_detections",
+      "num_partitions": 2,
+      "replication_factor": 2,
+      "retention_ms": 604800000,
+      "config": {
+        "cleanup.policy": "delete"
+      }
+    }
+  },
+  "consumer_groups": {
+    "pme_processing_group": {
+      "description": "PME Engine consumer group",
+      "topics": ["raw_packets"],
+      "session_timeout_ms": 30000,
+      "heartbeat_interval_ms": 10000,
+      "max_poll_records": 500,
+      "auto_offset_reset": "earliest"
+    },
+    "ade_processing_group": {
+      "description": "ADE Engine consumer group",
+      "topics": ["validated_packets", "feature_vectors"],
+      "session_timeout_ms": 30000,
+      "heartbeat_interval_ms": 10000,
+      "max_poll_records": 100,
+      "auto_offset_reset": "earliest"
+    },
+    "aps_storage_group": {
+      "description": "Alert Persistence Service consumer group",
+      "topics": ["anomaly_detections", "alerts"],
+      "session_timeout_ms": 30000,
+      "heartbeat_interval_ms": 10000,
+      "max_poll_records": 200,
+      "auto_offset_reset": "earliest"
+    },
+    "dashboard_realtime_group": {
+      "description": "Real-time dashboard consumer group",
+      "topics": ["alerts", "system_metrics"],
+      "session_timeout_ms": 10000,
+      "heartbeat_interval_ms": 3000,
+      "max_poll_records": 50,
+      "auto_offset_reset": "latest"
+    },
+    "monitoring_group": {
+      "description": "Monitoring and metrics collection group",
+      "topics": ["system_metrics", "model_predictions"],
+      "session_timeout_ms": 30000,
+      "heartbeat_interval_ms": 10000,
+      "max_poll_records": 1000,
+      "auto_offset_reset": "earliest"
+    }
+  },
+  "topic_creation_order": [
+    "raw_packets",
+    "raw_packets_dlq",
+    "validated_packets",
+    "validated_packets_dlq",
+    "feature_vectors",
+    "feature_vectors_dlq",
+    "anomaly_detections",
+    "anomaly_detections_dlq",
+    "alerts",
+    "system_metrics",
+    "model_predictions"
+  ]
+}
+
